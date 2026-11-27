@@ -256,6 +256,29 @@ public class ClientTests
     }
 
     [Fact]
+    public async Task PathIdsAreEncodedAsOneSegment()
+    {
+        var h = new StubHandler().Enqueue(HttpStatusCode.OK);
+        using var c = Make(h);
+        await c.GetIssuerAsync("a/b?c d#e");
+        Assert.Equal("/v1/issuers/a%2Fb%3Fc%20d%23e", h.Requests[0].RequestUri!.AbsolutePath);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(".")]
+    [InlineData("..")]
+    public async Task InvalidPathIdIsRejectedBeforeAnyRequest(string id)
+    {
+        var h = new StubHandler();
+        using var c = Make(h);
+        await Assert.ThrowsAsync<ArgumentException>(() => c.GetIssuerAsync(id));
+        await Assert.ThrowsAsync<ArgumentException>(() => c.GetRecordAsync(id));
+        await Assert.ThrowsAsync<ArgumentException>(() => c.DeleteWebhookAsync(id));
+        Assert.Empty(h.Requests);
+    }
+
+    [Fact]
     public async Task DeleteReturnsOnNoContent()
     {
         var h = new StubHandler().Enqueue(HttpStatusCode.NoContent, "");

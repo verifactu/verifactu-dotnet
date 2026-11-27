@@ -92,7 +92,13 @@ public sealed class Client : IDisposable
     }
 
     // ---- internals
-    private static string Esc(string s) => Uri.EscapeDataString(s);
+    /// <summary>Percent-encodes an id as one path segment; rejects empty, "." and "..".</summary>
+    private static string Esc(string id)
+    {
+        if (string.IsNullOrEmpty(id) || id == "." || id == "..")
+            throw new ArgumentException("Invalid id: must not be empty, \".\" or \"..\".", nameof(id));
+        return Uri.EscapeDataString(id);
+    }
 
     private static JsonObject Page(JsonObject? query, string? cursor, int? limit)
     {
