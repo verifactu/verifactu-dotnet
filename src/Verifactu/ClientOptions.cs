@@ -7,7 +7,7 @@ public sealed class ClientOptions
     public string BaseUrl { get; set; } = "https://api.verifactu.com";
     /// <summary>Per attempt. Default 30 s.</summary>
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(30);
-    /// <summary>Retries after the first attempt (429, 503, network errors). Default 2.</summary>
+    /// <summary>Retries after the first attempt (429, 503, 409 <c>vf.idempotency.in_progress</c>, network errors). Default 2.</summary>
     public int MaxRetries { get; set; } = 2;
     /// <summary>Your own <see cref="System.Net.Http.HttpClient"/> (proxy, handler, DI). It is not disposed by the SDK.</summary>
     public HttpClient? HttpClient { get; set; }

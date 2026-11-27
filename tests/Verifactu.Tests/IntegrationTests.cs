@@ -61,13 +61,15 @@ public class IntegrationTests
         Assert.StartsWith("whsec_", Id(hook["secret"]));
         var hookId = Id(hook["id"]);
 
-        // 5. records
+        // 5. records (unique number per run so the test can be repeated on one account)
+        var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        var number = "A-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff");
         var batch = await c.CreateRecordsAsync(issuerId, new JsonObject
         {
             ["records"] = new JsonArray(new JsonObject
             {
-                ["operation"] = "registration", ["reference"] = "order-5531", ["invoice_number"] = "A-2026-0001",
-                ["issue_date"] = "2026-11-27", ["invoice_type"] = "F1", ["description"] = "Venta de material de oficina",
+                ["operation"] = "registration", ["reference"] = "order-5531", ["invoice_number"] = number,
+                ["issue_date"] = today, ["invoice_type"] = "F1", ["description"] = "Venta de material de oficina",
                 ["recipients"] = new JsonArray(new JsonObject { ["name"] = "Cliente Ejemplo SL", ["nif"] = "89890002E" }),
                 ["lines"] = new JsonArray(new JsonObject
                 {
@@ -100,7 +102,6 @@ public class IntegrationTests
         Assert.True(n >= 1);
 
         // 8. usage, webhooks, deliveries, delete
-        var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
         Assert.NotNull(await c.GetUsageAsync(today, today));
         var hooks = await c.ListWebhooksAsync();
         Assert.Contains((JsonArray)hooks["data"]!, w => Id(w!["id"]) == hookId);
@@ -115,5 +116,39 @@ public class IntegrationTests
             c.CreateIssuerAsync(new JsonObject { ["nif"] = nif, ["legal_name"] = "X", ["issuance_model"] = "own", ["bogus_field"] = 1 }));
         Assert.NotEmpty(val.Errors);
         await Assert.ThrowsAsync<NotFoundException>(() => c.GetRecordAsync("rec_doesnotexist"));
+    }
+
+    /// <summary>The README quick start bodies, verbatim except the unique invoice number, against the API.</summary>
+    [IntegrationFact]
+    public async Task ReadmeQuickStartBodiesAreAccepted()
+    {
+        using var client = new Client(Env("VERIFACTU_API_KEY"), new ClientOptions { BaseUrl = Env("VERIFACTU_BASE_URL") });
+        var issuer = await client.CreateIssuerAsync(new JsonObject
+        {
+            ["nif"] = "89890001K",
+            ["legal_name"] = "Tienda Ejemplo SL",
+            ["issuance_model"] = "own",
+        });
+        var batch = await client.CreateRecordsAsync((string)issuer["id"]!, new JsonObject
+        {
+            ["records"] = new JsonArray(new JsonObject
+            {
+                ["operation"] = "registration",
+                ["invoice_number"] = "A-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfff"),
+                ["issue_date"] = DateTime.UtcNow.ToString("yyyy-MM-dd"),
+                ["invoice_type"] = "F1",
+                ["description"] = "Venta de material de oficina",
+                ["recipients"] = new JsonArray(new JsonObject { ["name"] = "Cliente Ejemplo SL", ["nif"] = "89890002E" }),
+                ["lines"] = new JsonArray(new JsonObject
+                {
+                    ["regime_key"] = "01", ["qualification"] = "S1", ["tax_rate"] = "21", ["base"] = "100.00",
+                }),
+                ["total_tax_amount"] = "21.00",
+                ["total_amount"] = "121.00",
+            }),
+        });
+        var record = batch["records"]![0]!;
+        Assert.NotEmpty(record["hash"]!.GetValue<string>());
+        Assert.NotNull(record["qr"]);
     }
 }

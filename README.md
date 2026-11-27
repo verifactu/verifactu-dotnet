@@ -37,6 +37,7 @@ var batch = await client.CreateRecordsAsync((string)issuer["id"]!, new JsonObjec
         ["issue_date"] = "2026-11-27",
         ["invoice_type"] = "F1",
         ["description"] = "Venta de material de oficina",
+        ["recipients"] = new JsonArray(new JsonObject { ["name"] = "Cliente Ejemplo SL", ["nif"] = "89890002E" }),
         ["lines"] = new JsonArray(new JsonObject
         {
             ["regime_key"] = "01", ["qualification"] = "S1", ["tax_rate"] = "21", ["base"] = "100.00",
@@ -79,9 +80,9 @@ Non-2xx responses throw `ApiException` with `Status`, `Code` (`vf...`), `Title`,
 
 ## Retries and idempotency
 
-Retries happen only on 429, 503 and network errors, at most `MaxRetries` times. The client waits `Retry-After` seconds (capped at 60) or backs off 0.5 s, 1 s, 2 s with jitter. Other 4xx and 500 are never retried.
+Retries happen only on 429, 503, 409 with code `vf.idempotency.in_progress` (the first attempt with that key is still running; the retry reuses the key) and network errors, at most `MaxRetries` times. The client waits `Retry-After` seconds (it sleeps at most 60; `ApiException.RetryAfter` keeps the server's value) or backs off 0.5 s, 1 s, 2 s with jitter. Other 4xx and 500 are never retried.
 
-Every POST sends an `Idempotency-Key`: the one you pass (`idempotencyKey:`), or a UUID generated once per call and reused on its retries. After a call, `client.LastResponse` has `StatusCode`, `RequestId` and `IdempotentReplayed`.
+Every POST sends an `Idempotency-Key`: the one you pass (`idempotencyKey:`; null or empty means none), or a UUID generated once per call and reused on its retries. After a call, `client.LastResponse` has `StatusCode`, `RequestId` and `IdempotentReplayed`.
 
 ## Pagination
 

@@ -38,7 +38,7 @@ public sealed class Client : IDisposable
         _maxRetries = Math.Max(0, options.MaxRetries);
         _baseDelay = options.RetryBaseDelay;
         _ownsHttp = options.HttpClient is null;
-        _http = options.HttpClient ?? new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        _http = options.HttpClient ?? new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) }) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
     public void Dispose() { if (_ownsHttp) _http.Dispose(); }
@@ -49,7 +49,7 @@ public sealed class Client : IDisposable
     public Task<JsonObject> ListIssuersAsync(JsonObject? query = null, string? cursor = null, int? limit = null, CancellationToken ct = default)
         => Req(HttpMethod.Get, "/v1/issuers", Page(query, cursor, limit), null, null, ct);
     public IAsyncEnumerable<JsonObject> ListIssuersAllAsync(JsonObject? query = null, int? limit = null, CancellationToken ct = default)
-        => Iterate(c => ListIssuersAsync(query, c, limit, ct), ct);
+        => Iterate((c, t) => ListIssuersAsync(query, c, limit, t), ct);
     public Task<JsonObject> GetIssuerAsync(string id, CancellationToken ct = default)
         => Req(HttpMethod.Get, $"/v1/issuers/{Esc(id)}", null, null, null, ct);
     public Task<JsonObject> UpdateIssuerAsync(string id, JsonObject body, CancellationToken ct = default)
@@ -61,7 +61,7 @@ public sealed class Client : IDisposable
     public Task<JsonObject> ListRecordsAsync(string issuerId, JsonObject? query = null, string? cursor = null, int? limit = null, CancellationToken ct = default)
         => Req(HttpMethod.Get, $"/v1/issuers/{Esc(issuerId)}/records", Page(query, cursor, limit), null, null, ct);
     public IAsyncEnumerable<JsonObject> ListRecordsAllAsync(string issuerId, JsonObject? query = null, int? limit = null, CancellationToken ct = default)
-        => Iterate(c => ListRecordsAsync(issuerId, query, c, limit, ct), ct);
+        => Iterate((c, t) => ListRecordsAsync(issuerId, query, c, limit, t), ct);
     public Task<JsonObject> GetRecordAsync(string id, CancellationToken ct = default)
         => Req(HttpMethod.Get, $"/v1/records/{Esc(id)}", null, null, null, ct);
 
@@ -71,13 +71,13 @@ public sealed class Client : IDisposable
     public Task<JsonObject> ListWebhooksAsync(string? cursor = null, int? limit = null, CancellationToken ct = default)
         => Req(HttpMethod.Get, "/v1/webhooks", Page(null, cursor, limit), null, null, ct);
     public IAsyncEnumerable<JsonObject> ListWebhooksAllAsync(int? limit = null, CancellationToken ct = default)
-        => Iterate(c => ListWebhooksAsync(c, limit, ct), ct);
+        => Iterate((c, t) => ListWebhooksAsync(c, limit, t), ct);
     public async Task DeleteWebhookAsync(string id, CancellationToken ct = default)
         => await Req(HttpMethod.Delete, $"/v1/webhooks/{Esc(id)}", null, null, null, ct).ConfigureAwait(false);
     public Task<JsonObject> ListDeliveriesAsync(string webhookId, string? cursor = null, int? limit = null, CancellationToken ct = default)
         => Req(HttpMethod.Get, $"/v1/webhooks/{Esc(webhookId)}/deliveries", Page(null, cursor, limit), null, null, ct);
     public IAsyncEnumerable<JsonObject> ListDeliveriesAllAsync(string webhookId, int? limit = null, CancellationToken ct = default)
-        => Iterate(c => ListDeliveriesAsync(webhookId, c, limit, ct), ct);
+        => Iterate((c, t) => ListDeliveriesAsync(webhookId, c, limit, t), ct);
     public Task<JsonObject> RedeliverAsync(string deliveryId, string? idempotencyKey = null, CancellationToken ct = default)
         => Req(HttpMethod.Post, $"/v1/webhooks/deliveries/{Esc(deliveryId)}/redeliver", null, null, idempotencyKey, ct);
 
@@ -109,13 +109,13 @@ public sealed class Client : IDisposable
         return q;
     }
 
-    private static async IAsyncEnumerable<JsonObject> Iterate(Func<string?, Task<JsonObject>> fetch, [EnumeratorCancellation] CancellationToken ct = default)
+    private static async IAsyncEnumerable<JsonObject> Iterate(Func<string?, CancellationToken, Task<JsonObject>> fetch, [EnumeratorCancellation] CancellationToken ct = default)
     {
         string? cursor = null;
         do
         {
             ct.ThrowIfCancellationRequested();
-            var page = await fetch(cursor).ConfigureAwait(false);
+            var page = await fetch(cursor, ct).ConfigureAwait(false);
             if (page["data"] is JsonArray data)
                 foreach (var item in data)
                     if (item is JsonObject o) yield return o;
@@ -136,7 +136,10 @@ public sealed class Client : IDisposable
         return sb.ToString();
     }
 
-    /// <summary>Retry-After in seconds (integer or HTTP date), capped at 60; null if absent or unparsable.</summary>
+    /// <summary>Longest wait the client itself sleeps for a Retry-After.</summary>
+    internal const double MaxRetryAfterSleep = 60;
+
+    /// <summary>Retry-After in seconds (integer or HTTP date), as the server sent it (not below 0); null if absent or unparsable.</summary>
     internal static double? ParseRetryAfter(string? value, DateTimeOffset? now = null)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
@@ -145,10 +148,17 @@ public sealed class Client : IDisposable
         else if (DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date))
             secs = (date - (now ?? DateTimeOffset.UtcNow)).TotalSeconds;
         else return null;
-        return Math.Min(Math.Max(secs, 0), 60);
+        return Math.Max(secs, 0);
     }
 
-    internal static bool ShouldRetryStatus(int status) => status is 429 or 503;
+    internal static bool ShouldRetryStatus(int status, string? code = null)
+        => status is 429 or 503 || (status == 409 && code == "vf.idempotency.in_progress");
+
+    private static string? CodeOf(string text)
+    {
+        try { return (JsonNode.Parse(text) as JsonObject)?["code"] is JsonValue v && v.TryGetValue<string>(out var c) ? c : null; }
+        catch (JsonException) { return null; }
+    }
 
     private TimeSpan Backoff(int attempt)
         => TimeSpan.FromMilliseconds(_baseDelay.TotalMilliseconds * Math.Pow(2, attempt) * (0.5 + Random.Shared.NextDouble() * 0.5));
@@ -157,8 +167,9 @@ public sealed class Client : IDisposable
     {
         var url = _baseUrl + path + Qs(query);
         var payload = body?.ToJsonString();
-        string? key = method == HttpMethod.Post ? (idemKey ?? Guid.NewGuid().ToString()) : null;
+        string? key = method == HttpMethod.Post ? (string.IsNullOrEmpty(idemKey) ? Guid.NewGuid().ToString() : idemKey) : null;
 
+        bool networkFailed = false;
         for (int attempt = 0; ; attempt++)
         {
             ct.ThrowIfCancellationRequested();
@@ -180,6 +191,7 @@ public sealed class Client : IDisposable
             }
             catch (Exception e) when (!ct.IsCancellationRequested && (e is HttpRequestException || e is OperationCanceledException || e is IOException))
             {
+                networkFailed = true;
                 if (attempt >= _maxRetries) throw new ConnectionException("Request failed: " + e.Message, e);
                 await Task.Delay(Backoff(attempt), ct).ConfigureAwait(false);
                 continue;
@@ -200,9 +212,16 @@ public sealed class Client : IDisposable
                     catch (JsonException e) { throw new VerifactuException("Response is not valid JSON: " + e.Message, e); }
                 }
 
-                if (ShouldRetryStatus(status) && attempt < _maxRetries)
+                if (status == 404 && method == HttpMethod.Delete && networkFailed)
                 {
-                    var wait = retryAfter is double s ? TimeSpan.FromSeconds(s) : Backoff(attempt);
+                    // An earlier attempt failed at the network level and may have deleted the resource.
+                    _last = new ResponseInfo(status, requestId, false);
+                    return new JsonObject();
+                }
+
+                if (attempt < _maxRetries && ShouldRetryStatus(status, status == 409 ? CodeOf(text) : null))
+                {
+                    var wait = retryAfter is double s ? TimeSpan.FromSeconds(Math.Min(s, MaxRetryAfterSleep)) : Backoff(attempt);
                     await Task.Delay(wait, ct).ConfigureAwait(false);
                     continue;
                 }

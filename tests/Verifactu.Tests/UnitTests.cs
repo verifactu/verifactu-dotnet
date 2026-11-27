@@ -224,7 +224,7 @@ public class ClientTests
     public void RetryAfterParsing()
     {
         Assert.Equal(3, Client.ParseRetryAfter("3"));
-        Assert.Equal(60, Client.ParseRetryAfter("600"));
+        Assert.Equal(600, Client.ParseRetryAfter("600")); // the cap applies only to the client's own sleep
         Assert.Equal(0, Client.ParseRetryAfter("-5"));
         Assert.Null(Client.ParseRetryAfter(null));
         Assert.Null(Client.ParseRetryAfter("soon"));
@@ -239,6 +239,8 @@ public class ClientTests
         Assert.True(Client.ShouldRetryStatus(503));
         Assert.False(Client.ShouldRetryStatus(500));
         Assert.False(Client.ShouldRetryStatus(409));
+        Assert.False(Client.ShouldRetryStatus(409, "vf.idempotency.key_reused"));
+        Assert.True(Client.ShouldRetryStatus(409, "vf.idempotency.in_progress"));
         Assert.False(Client.ShouldRetryStatus(422));
     }
 
@@ -299,5 +301,90 @@ public class ClientTests
             using var c = new Client();
         }
         finally { Environment.SetEnvironmentVariable("VERIFACTU_API_KEY", old); }
+    }
+
+    [Fact]
+    public async Task RetryAfterOnTheErrorIsNotCapped()
+    {
+        var h = new StubHandler().Enqueue((HttpStatusCode)429, Problem, ("Retry-After", "3600"));
+        using var c = Make(h, retries: 0);
+        var e = await Assert.ThrowsAsync<RateLimitException>(() => c.GetIssuerAsync("iss_1"));
+        Assert.Equal(3600, e.RetryAfter);
+    }
+
+    [Fact]
+    public async Task InProgressConflictIsRetriedWithTheSameKey()
+    {
+        var h = new StubHandler()
+            .Enqueue(HttpStatusCode.Conflict, """{"code":"vf.idempotency.in_progress","status":409}""", ("Retry-After", "0"))
+            .Enqueue(HttpStatusCode.Created, """{"id":"iss_1"}""");
+        using var c = Make(h);
+        var res = await c.CreateIssuerAsync(new JsonObject());
+        Assert.Equal("iss_1", res["id"]!.GetValue<string>());
+        Assert.Equal(2, h.Requests.Count);
+        Assert.Single(h.Requests.Select(r => r.Headers.GetValues("Idempotency-Key").Single()).Distinct());
+    }
+
+    [Fact]
+    public async Task OtherConflictsAreNotRetried()
+    {
+        var h = new StubHandler().Enqueue(HttpStatusCode.Conflict, """{"code":"vf.record.already_exists","status":409}""");
+        using var c = Make(h);
+        await Assert.ThrowsAsync<ConflictException>(() => c.CreateIssuerAsync(new JsonObject()));
+        Assert.Single(h.Requests);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task NullOrEmptyIdempotencyKeyIsReplacedByAGeneratedOne(string? key)
+    {
+        var h = new StubHandler().Enqueue(HttpStatusCode.Created);
+        using var c = Make(h);
+        await c.CreateIssuerAsync(new JsonObject(), key);
+        Assert.True(Guid.TryParse(h.Requests[0].Headers.GetValues("Idempotency-Key").Single(), out _));
+    }
+
+    [Fact]
+    public async Task DeleteNotFoundAfterNetworkFailureCountsAsDeleted()
+    {
+        var h = new StubHandler().EnqueueFailure().Enqueue(HttpStatusCode.NotFound, Problem);
+        using var c = Make(h);
+        await c.DeleteWebhookAsync("wh_1");
+        Assert.Equal(2, h.Requests.Count);
+    }
+
+    [Fact]
+    public async Task DeleteNotFoundOnFirstAttemptStillThrows()
+    {
+        var h = new StubHandler().Enqueue(HttpStatusCode.NotFound, Problem);
+        using var c = Make(h);
+        await Assert.ThrowsAsync<NotFoundException>(() => c.DeleteWebhookAsync("wh_1"));
+    }
+
+    private sealed class HangingHandler : HttpMessageHandler
+    {
+        public int Calls;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            await Task.Delay(Timeout.Infinite, ct);
+            return new HttpResponseMessage();
+        }
+    }
+
+    [Fact]
+    public async Task WithCancellationCancelsTheInFlightPageRequest()
+    {
+        var h = new HangingHandler();
+        using var c = new Client("vf_test_x", new ClientOptions { BaseUrl = "http://stub.local", HttpClient = new HttpClient(h) });
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            await foreach (var _ in c.ListRecordsAllAsync("iss_1").WithCancellation(cts.Token)) { }
+        });
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5));
+        Assert.Equal(1, h.Calls); // cancelled, not retried
     }
 }
