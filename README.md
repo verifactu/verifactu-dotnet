@@ -45,7 +45,7 @@ var batch = await client.CreateRecordsAsync((string)issuer["id"]!, new JsonObjec
         ["total_amount"] = "121.00",
     }),
 });
-var record = batch["data"]![0]!;
+var record = batch["records"]![0]!;
 Console.WriteLine($"{record["hash"]} {record["qr"]}");
 ```
 

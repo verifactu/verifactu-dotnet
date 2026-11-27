@@ -76,7 +76,7 @@ public class IntegrationTests
                 ["total_tax_amount"] = "21.00", ["total_amount"] = "121.00",
             }),
         });
-        var rec = (JsonObject)((JsonArray)batch["data"]!)[0]!;
+        var rec = (JsonObject)((JsonArray)batch["records"]!)[0]!;
         Assert.NotEmpty(Id(rec["hash"]));
         Assert.NotNull(rec["qr"]);
         var recId = Id(rec["id"]);
