@@ -1,0 +1,36 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{31062218-11E3-46A5-9F50-9E46F6F91B56}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Verifactu", "src\Verifactu\Verifactu.csproj", "{AF1CB68A-DB1C-463A-A1C1-0604F49A5C28}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{B94DBB66-76CE-4871-8F8F-0E3C2CC1F774}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Verifactu.Tests", "tests\Verifactu.Tests\Verifactu.Tests.csproj", "{13B11216-FFC3-4E08-BF8A-B078F9F148AB}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{AF1CB68A-DB1C-463A-A1C1-0604F49A5C28}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{AF1CB68A-DB1C-463A-A1C1-0604F49A5C28}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{AF1CB68A-DB1C-463A-A1C1-0604F49A5C28}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{AF1CB68A-DB1C-463A-A1C1-0604F49A5C28}.Release|Any CPU.Build.0 = Release|Any CPU
+		{13B11216-FFC3-4E08-BF8A-B078F9F148AB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{13B11216-FFC3-4E08-BF8A-B078F9F148AB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{13B11216-FFC3-4E08-BF8A-B078F9F148AB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{13B11216-FFC3-4E08-BF8A-B078F9F148AB}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{AF1CB68A-DB1C-463A-A1C1-0604F49A5C28} = {31062218-11E3-46A5-9F50-9E46F6F91B56}
+		{13B11216-FFC3-4E08-BF8A-B078F9F148AB} = {B94DBB66-76CE-4871-8F8F-0E3C2CC1F774}
+	EndGlobalSection
+EndGlobal

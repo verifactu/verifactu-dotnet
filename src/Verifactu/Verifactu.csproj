@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Verifactu</AssemblyName>
+    <RootNamespace>Verifactu</RootNamespace>
+    <Version>0.1.0</Version>
+    <Description>Thin .NET client for the verifactu.com API.</Description>
+    <Authors>verifactu.com</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Verifactu.Tests" />
+  </ItemGroup>
+</Project>
