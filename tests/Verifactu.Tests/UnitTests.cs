@@ -387,4 +387,21 @@ public class ClientTests
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5));
         Assert.Equal(1, h.Calls); // cancelled, not retried
     }
+
+    [Fact]
+    public async Task RedirectIsAnErrorAndNotFollowed()
+    {
+        var h = new StubHandler().Enqueue((HttpStatusCode)302, "", ("Location", "https://evil.example/"));
+        using var c = Make(h);
+        var e = await Assert.ThrowsAnyAsync<ApiException>(() => c.GetIssuerAsync("iss_1"));
+        Assert.Equal(302, e.Status);
+        Assert.Single(h.Requests);
+    }
+
+    [Fact]
+    public void ToStringNeverShowsTheKey()
+    {
+        using var c = Make(new StubHandler());
+        Assert.DoesNotContain("vf_test_x", c.ToString());
+    }
 }

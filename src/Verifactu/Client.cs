@@ -38,8 +38,11 @@ public sealed class Client : IDisposable
         _maxRetries = Math.Max(0, options.MaxRetries);
         _baseDelay = options.RetryBaseDelay;
         _ownsHttp = options.HttpClient is null;
-        _http = options.HttpClient ?? new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) }) { Timeout = Timeout.InfiniteTimeSpan };
+        _http = options.HttpClient ?? new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5), AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
     }
+
+    /// <summary>Never includes the API key.</summary>
+    public override string ToString() => $"Verifactu.Client(baseUrl={_baseUrl})";
 
     public void Dispose() { if (_ownsHttp) _http.Dispose(); }
 

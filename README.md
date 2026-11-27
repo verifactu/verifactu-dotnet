@@ -68,11 +68,13 @@ var client = new Client("vf_test_...", new ClientOptions
     BaseUrl = "https://api.verifactu.com",   // the client appends /v1/...
     Timeout = TimeSpan.FromSeconds(30),      // per attempt
     MaxRetries = 2,
-    HttpClient = myHttpClient,               // optional: your own HttpClient
+    HttpClient = myHttpClient,               // optional: your own HttpClient (set AllowAutoRedirect = false on its handler)
 });
 ```
 
 Every method is `async`, ends in `Async` and takes a `CancellationToken`. Methods: `Create/List/Get/UpdateIssuer`, `CreateRecords`, `ListRecords`, `GetRecord`, `CreateWebhook`, `ListWebhooks`, `DeleteWebhook`, `ListDeliveries`, `Redeliver`, `GetUsage`.
+
+The client never follows redirects: a 3xx throws `ApiException`, so the key never goes to another host. The default handler sets `AllowAutoRedirect = false`; if you pass your own `HttpClient`, disable it on your handler too.
 
 ## Errors
 
